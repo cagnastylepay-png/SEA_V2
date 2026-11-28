@@ -29,6 +29,7 @@ local CONFIG = {
 	ProgressInterval = 0.5,
 	MoveRefresh = 0.1,
 	EventBatInterval = 0.05,
+	TundraBatInterval = 0.3,
 	TurkeySnapDistance = 25,
 	TundraAttackSpacing = 18,
 	ApproachRefresh = 4,
@@ -4739,6 +4740,7 @@ function FusionModules.Tundra.Run(token)
    local deadline=os.clock()+30
    local lastHealth=target:GetAttribute("Health")
    local nextFollow=0
+   local nextStrike=0
    if tundra.InFrontier()and not tundra.FrontierRouteReady then
     local approached,approachReason=tundra.MoveInside(tundra.Util.ArenaCenter,token,active,30)
     if not approached and active()then error("Toundra : premier trajet intérieur : "..tostring(approachReason),0)end
@@ -4772,7 +4774,8 @@ function FusionModules.Tundra.Run(token)
      end
      distance=(root.Position-target.Position).Magnitude
     end
-    if distance<=CONFIG.TurkeySnapDistance then
+    if distance<=CONFIG.TurkeySnapDistance and os.clock()>=nextStrike then
+     nextStrike=os.clock()+CONFIG.TundraBatInterval
      bat=FusionModules.BatCombat.EventStrike(character,humanoid,eventBats)
      if not bat then break end
      tundra.EquippedBat=bat

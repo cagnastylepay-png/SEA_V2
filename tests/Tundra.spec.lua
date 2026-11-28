@@ -1,4 +1,5 @@
 return function(source)
+ assert(source:find('TundraBatInterval = 0.3',1,true),'Tundra bat re-equipment delay must be 300 ms')
  assert(source:find('FusionModules.Options.AutoTundra=true',1,true),'Auto Tundra must default on')
  assert(source:find('remotes.TundraBoss',1,true),'native Tundra remotes must be bound')
  assert(source:find('part.Name=="TundraFrostboundSwing"or part.Name=="TundraDragonSwing"',1,true),'only native Tundra combat proxies are selected')
@@ -41,6 +42,7 @@ return function(source)
  local otherCombat=assert(source:find('if target then return "COMBAT",target end',heartPriority,true))
  assert(dragonPriority<heartPriority and heartPriority<otherCombat,'dragon, held Frost Heart, then other combat priority must be preserved')
  assert(source:find('FusionModules.BatCombat.EventStrike(character,humanoid,eventBats)',1,true),'Tundra combat must rotate owned bats through EventStrike')
+ assert(source:find('nextStrike=os.clock()+CONFIG.TundraBatInterval',1,true),'Tundra bat re-equipment must use its dedicated 300 ms delay')
  assert(source:find('FusionModules.Options.IdleMode~="DragonWorld"or not active()',1,true),'a flight or higher priority must force native Dragon World exit')
  assert(source:find('function FusionModules.Tundra.ExternalPriority()',1,true),'Tundra must centralize all reasons to leave Dragon World')
  for _,reason in ipairs({'"vol"','"Slick Rick"','"Turkey Rampage"','"Papillons"','"Skyfall"','"Storm Rush"','"Cosmic Eclipse"'})do
