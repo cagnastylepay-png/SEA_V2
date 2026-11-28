@@ -4327,8 +4327,10 @@ function FusionModules.Tundra.SelectTarget(position)
  local best,bestPriority,bestDistance
  for _,part in ipairs(tundra.Tags:GetTagged("BatAutoSwing"))do
   if tundra.IsTarget(part)then
-   local priority=tundra.IsSpecialFrostbound(part)and 1
-    or(part.Name=="Swing"and 2 or(part.Name=="TundraDragonSwing"and 3 or 4))
+   -- An invoked dragon always wins. Special Frostbound remain first among
+   -- resource targets because they guarantee the next Frost Heart.
+   local priority=part.Name=="TundraDragonSwing"and 1
+    or(tundra.IsSpecialFrostbound(part)and 2 or(part.Name=="Swing"and 3 or 4))
    local distance=position and distanceXZ(position,part.Position)or 0
    if not best or priority<bestPriority or(priority==bestPriority and distance<bestDistance)then
     best,bestPriority,bestDistance=part,priority,distance
@@ -4370,16 +4372,20 @@ end
 function FusionModules.Tundra.Action(position)
  local tundra=FusionModules.Tundra
  local target=tundra.SelectTarget(position)
- if target then return "COMBAT",target end
+ -- Never leave an already summoned dragon to place or farm resources.
+ if target and target.Name=="TundraDragonSwing"then return "COMBAT",target end
  local data=tundra.Profile()
- if not data.Thawed and(tonumber(data.GemsHeld)or 0)>0 then
-  local index=tundra.FirstFreePodium(data)
-  if index then return "GEM",index end
- end
  local state=tundra.Refresh()
+ -- Once Dragon World is unlocked, held Frost Hearts are deposited before
+ -- every meteor/Frostbound target so the six sockets summon a dragon ASAP.
  if data.Thawed and tundra.FindItem("FrostHeart")then
   local index=tundra.FirstFreeSocket(state and state.Altar)
   if index then return "HEART",index end
+ end
+ if target then return "COMBAT",target end
+ if not data.Thawed and(tonumber(data.GemsHeld)or 0)>0 then
+  local index=tundra.FirstFreePodium(data)
+  if index then return "GEM",index end
  end
  -- The local hit proxy is created just after the authoritative state packet.
  -- Keep the activity awake briefly instead of missing a meteor/fight at load.
