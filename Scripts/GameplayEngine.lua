@@ -4468,6 +4468,43 @@ function FusionModules.Tundra.Travel(direction,token,active)
  return false,"téléportation Toundra non confirmée"
 end
 
+function FusionModules.Tundra.TeleportTo(destination,token,active,arrivalRadius,finalCFrame)
+ local character,_,root=getCharacterParts()
+ if not character or not root then return false,"personnage absent"end
+ local point=typeof(destination)=="CFrame"and destination.Position or destination
+ if typeof(point)~="Vector3"then return false,"destination Toundra invalide"end
+ local radius=arrivalRadius or 1.25
+ local deadline=os.clock()+math.clamp((root.Position-point).Magnitude/25*.15+2,4,15)
+ local previousDistance=(root.Position-point).Magnitude
+ local stalled=0
+ stopMovement(true)
+ while active()and os.clock()<deadline do
+  character,_,root=getCharacterParts()
+  if not character or not root then return false,"personnage absent"end
+  local delta=point-root.Position
+  if delta.Magnitude<=radius then
+   root.AssemblyLinearVelocity=Vector3.zero
+   root.AssemblyAngularVelocity=Vector3.zero
+   character:PivotTo(finalCFrame or(typeof(destination)=="CFrame"and destination or CFrame.new(point)*root.CFrame.Rotation))
+   return true
+  end
+  if delta.Magnitude>=previousDistance-.5 then stalled+=1 else stalled=0 end
+  previousDistance=delta.Magnitude
+  if stalled>=4 then
+   setStatus("Toundra · téléportation bloquée, secours pathfinding")
+   return FusionModules.Helpers.PathMove(point,token,false,true)
+  end
+  if not motionBlockReason({character=character})then
+   local step=math.min(25,delta.Magnitude)
+   root.AssemblyLinearVelocity=Vector3.zero
+   root.AssemblyAngularVelocity=Vector3.zero
+   character:PivotTo(CFrame.new(root.Position+delta.Unit*step)*root.CFrame.Rotation)
+  end
+  RunService.Heartbeat:Wait()
+ end
+ return false,active()and"téléportation Toundra non terminée"or"téléportation Toundra interrompue"
+end
+
 function FusionModules.Tundra.Equip(item,humanoid)
  if not item then return false end
  if item.Parent~=player.Character then humanoid:EquipTool(item)end
@@ -4561,7 +4598,7 @@ function FusionModules.Tundra.Run(token)
     local item=tundra.FindItem("FireGem")
     if not point or not item then lastReason="Firestone ou piédestal indisponible";task.wait(.25);continue end
     setStatus(("Toundra · dépôt Firestone %d/3 · tentative %d/3"):format(value,attempt))
-    local reached,reason=moveActivity(Vector3.new(point.X,root.Position.Y,point.Z),token,true,nil,nil,1.25)
+    local reached,reason=tundra.TeleportTo(point,token,active,1.25)
     if not reached then lastReason=reason;continue end
     stopMovement(true)
     root.AssemblyLinearVelocity=Vector3.zero
@@ -4597,7 +4634,7 @@ function FusionModules.Tundra.Run(token)
    local item=tundra.FindItem("FrostHeart")
    if not point or not item then task.wait(.1);continue end
    setStatus("Toundra · dépôt d’un Frost Heart")
-   local reached,reason=moveActivity(Vector3.new(point.X,root.Position.Y,point.Z),token,true,nil,nil,4)
+   local reached,reason=tundra.TeleportTo(point,token,active,4)
    if not reached then error("Toundra : "..tostring(reason),0)end
    if tundra.Equip(item,humanoid)then tundra.Remotes.Act:FireServer("Socket",value)end
    tundra.NextStateAt=0
@@ -4611,23 +4648,40 @@ function FusionModules.Tundra.Run(token)
    local deadline=os.clock()+30
    local lastHealth=target:GetAttribute("Health")
    local nextFollow=0
+   local previousTargetDistance=(root.Position-target.Position).Magnitude
+   local stalledTeleports=0
    while active()and tundra.IsTarget(target)and os.clock()<deadline do
     local health=target:GetAttribute("Health")
     if health~=lastHealth then lastHealth=health;deadline=os.clock()+30 end
     local distance=(root.Position-target.Position).Magnitude
-    if distance>CONFIG.TurkeySnapDistance then
-     move(target.Position,{Radius=CONFIG.TurkeySnapDistance})
-    elseif not motionBlockReason({character=character})then
-     if os.clock()>=nextFollow then
-      nextFollow=os.clock()+CONFIG.EventBatInterval
-      stopMovement(true)
-      root.AssemblyLinearVelocity=Vector3.zero
-      local follow=target.CFrame
-      if target.Name=="TundraDragonSwing"and tundra.AttackDanger()then
-       follow*=CFrame.new(0,0,CONFIG.TundraAttackSpacing)
+    if not motionBlockReason({character=character})and os.clock()>=nextFollow then
+     nextFollow=os.clock()+CONFIG.EventBatInterval
+     stopMovement(true)
+     root.AssemblyLinearVelocity=Vector3.zero
+     root.AssemblyAngularVelocity=Vector3.zero
+     local follow=target.CFrame
+     if target.Name=="TundraDragonSwing"and tundra.AttackDanger()then
+      follow*=CFrame.new(0,0,CONFIG.TundraAttackSpacing)
+     end
+     local delta=follow.Position-root.Position
+     if delta.Magnitude>CONFIG.TurkeySnapDistance then
+      if delta.Magnitude>=previousTargetDistance-.5 then stalledTeleports+=1 else stalledTeleports=0 end
+      previousTargetDistance=delta.Magnitude
+      if stalledTeleports>=4 then
+       setStatus("Toundra · suivi bloqué, secours pathfinding")
+       FusionModules.Helpers.PathMove(target.Position,token,false,true)
+       stalledTeleports=0
+       root=select(3,getCharacterParts())or root
+      else
+       character:PivotTo(CFrame.new(root.Position+delta.Unit*CONFIG.TurkeySnapDistance)*follow.Rotation)
       end
+     else
+      stalledTeleports=0
+      previousTargetDistance=delta.Magnitude
       character:PivotTo(follow)
      end
+    end
+    if distance<=CONFIG.TurkeySnapDistance then
      bat=FusionModules.BatCombat.EventStrike(character,humanoid,eventBats)
      if not bat then break end
      tundra.EquippedBat=bat
@@ -4640,7 +4694,10 @@ function FusionModules.Tundra.Run(token)
  local function canReturn()
   return activityValid(token,character)and automaticMode and not serverHopPending
  end
- if tundra.InFrontier()and canReturn()and FusionModules.Options.IdleMode~="DragonWorld"then
+ -- Dragon World is only retained while it remains the actual idle activity.
+ -- A queued flight or Slick Rick makes active() false and must always complete
+ -- the native Out transition before the worker starts its next route.
+ if tundra.InFrontier()and canReturn()and(FusionModules.Options.IdleMode~="DragonWorld"or not active())then
   tundra.MoveValid=canReturn
   tundra.Travel("Out",token,canReturn)
  end
@@ -6239,6 +6296,32 @@ local function worker(token)
 			return
 		end
 		syncQueue()
+		-- A reload or a newly queued higher-priority action may leave the player
+		-- inside Dragon World between two Tundra runs. Never begin a treadmill,
+		-- theft-field or Slick Rick route before native Out travel is confirmed.
+		if FusionModules.Tundra.InFrontier()then
+			local tundraPriority=next(queuedEggs)~=nil or FusionModules.SlickRick.Available()
+			local tundraIdle=FusionModules.Options.IdleMode=="DragonWorld"
+			local tundraWork=FusionModules.Tundra.Available()
+			if tundraPriority or(not tundraIdle and not tundraWork)then
+				local character=player.Character
+				local function returnActive()
+					return activityValid(token,character)and automaticMode and not serverHopPending
+				end
+				autoActivity="TUNDRA"
+				FusionModules.Tundra.MoveValid=returnActive
+				setStatus(tundraPriority and"Toundra · sortie avant l’activité prioritaire"or"Toundra · retour avant le tapis")
+				local left,reason=FusionModules.Tundra.Travel("Out",token,returnActive)
+				FusionModules.Tundra.MoveValid=nil
+				if not left then
+					setStatus("Toundra · sortie à réessayer : "..tostring(reason))
+					task.wait(1)
+				else
+					autoActivity="IDLE"
+				end
+				continue
+			end
+		end
 		if FusionModules.StormRush.Managed and FusionModules.StormRush.Inside() then
             setStatus("Storm Rush · sortie de la grotte")
             local left,reason=FusionModules.StormRush.Exit(token)
