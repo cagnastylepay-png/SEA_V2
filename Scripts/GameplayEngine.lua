@@ -3822,7 +3822,7 @@ function FusionModules.Butterflies.Idle(token)
  if tool.Parent~=character then humanoid:EquipTool(tool) end
  local function active()
   return activityValid(token,character) and automaticMode and not stopAfterFlight and next(queuedEggs)==nil
-   and b.Revision==revision and b.Available() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
+   and b.Revision==revision and b.Available() and not FusionModules.SlickRick.Available() and not FusionModules.TurkeyRampage.Available()
    and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.CosmicFishingMode()
  end
  autoActivity="TO_BUTTERFLIES"
@@ -3851,7 +3851,7 @@ function FusionModules.Butterflies.Idle(token)
  local nextSwingAt=0
  setStatus("Papillons · collecte au filet")
  while FusionModules.Options.AutoPapillon and activityValid(token,character) and automaticMode and not stopAfterFlight
-  and b.Revision==revision and Workspace:GetServerTimeNow()<b.Until and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.CosmicFishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() do
+  and b.Revision==revision and Workspace:GetServerTimeNow()<b.Until and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.CosmicFishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.TurkeyRampage.Available() do
   local present,net=b.Available(true)
   if not present then break end
   if net.Parent~=character then humanoid:EquipTool(net) end
@@ -4130,7 +4130,7 @@ function FusionModules.Skyfall.Run(token)
  local function active()
   return activityValid(token,character) and automaticMode and not stopAfterFlight
    and not serverHopPending and not FusionModules.CollectionReturnPending
-   and next(queuedEggs)==nil and sky.Available()~=nil and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
+   and next(queuedEggs)==nil and sky.Available()~=nil and not FusionModules.SlickRick.Available() and not FusionModules.TurkeyRampage.Available()
    and not FusionModules.StormRush.Available(true)
  end
  if player:GetAttribute("InAlienLagoon")==true then
@@ -4376,6 +4376,10 @@ function FusionModules.Tundra.Action(position)
  if target and target.Name=="TundraDragonSwing"then return "COMBAT",target end
  local data=tundra.Profile()
  local state=tundra.Refresh()
+ if state and type(state.Fight)=="table"then
+  if not tundra.InFrontier()then return "FRONTIER_WAIT"end
+  if position and not tundra.Util.InArena(position)then return "ARENA",tundra.Util.ArenaCenter end
+ end
  -- Once Dragon World is unlocked, held Frost Hearts are deposited before
  -- every meteor/Frostbound target so the six sockets summon a dragon ASAP.
  if data.Thawed and tundra.FindItem("FrostHeart")then
@@ -4389,7 +4393,6 @@ function FusionModules.Tundra.Action(position)
  end
  -- The local hit proxy is created just after the authoritative state packet.
  -- Keep the activity awake briefly instead of missing a meteor/fight at load.
- if state and type(state.Fight)=="table"and not tundra.InFrontier()then return "FRONTIER_WAIT"end
  if state and(type(state.Meteor)=="table"or type(state.Fight)=="table")then return "WAIT"end
 end
 
@@ -4398,6 +4401,17 @@ function FusionModules.Tundra.Available()
  if FusionModules.Reporting.ClientKind~="admin"or not FusionModules.Options.AutoTundra
   or os.clock()<tundra.RetryAt or not tundra.Remotes or not tundra.Util then return nil end
  return tundra.Action()
+end
+
+function FusionModules.Tundra.ExternalPriority()
+ if next(queuedEggs)~=nil then return "vol"end
+ if FusionModules.SlickRick.Available()then return "Slick Rick"end
+ if FusionModules.TurkeyRampage.Available()then return "Turkey Rampage"end
+ if FusionModules.Butterflies.Available()then return "Papillons"end
+ if FusionModules.Skyfall.Available()then return "Skyfall"end
+ local rush=FusionModules.StormRush
+ if rush.PriorityAvailable and rush.PriorityAvailable()then return "Storm Rush"end
+ if FusionModules.Helpers.CosmicFishingMode()then return "Cosmic Eclipse"end
 end
 
 function FusionModules.Tundra.InFrontier()
@@ -4586,7 +4600,8 @@ function FusionModules.Tundra.Run(token)
  local function active()
   return activityValid(token,character)and automaticMode and not stopAfterFlight
    and not serverHopPending and not FusionModules.CollectionReturnPending
-   and next(queuedEggs)==nil and(FusionModules.Options.AutoTundra or FusionModules.Options.IdleMode=="DragonWorld")and not FusionModules.SlickRick.Available()
+   and(FusionModules.Options.AutoTundra or FusionModules.Options.IdleMode=="DragonWorld")
+   and not tundra.ExternalPriority()
  end
  local runtime=FusionModules.AdminRuntime
  if runtime and runtime.Fishing then
@@ -4643,6 +4658,14 @@ function FusionModules.Tundra.Run(token)
    setStatus("Toundra · entrée dans Dragon World pour le combat")
    local entered,reason=tundra.Travel("In",token,active)
    if not entered then error("Dragon World : "..tostring(reason),0)end
+   root=select(3,getCharacterParts())or root
+   tundra.NextStateAt=0
+   continue
+  end
+  if action=="ARENA"then
+   setStatus("Toundra · premier trajet vers le centre de l’arène")
+   local reached,reason=tundra.MoveInside(value,token,active,30)
+   if not reached and active()then error("Toundra · arène : "..tostring(reason),0)end
    root=select(3,getCharacterParts())or root
    tundra.NextStateAt=0
    continue
@@ -4717,7 +4740,7 @@ function FusionModules.Tundra.Run(token)
    local lastHealth=target:GetAttribute("Health")
    local nextFollow=0
    if tundra.InFrontier()and not tundra.FrontierRouteReady then
-    local approached,approachReason=tundra.MoveInside(target.Position,token,active,CONFIG.TurkeySnapDistance)
+    local approached,approachReason=tundra.MoveInside(tundra.Util.ArenaCenter,token,active,30)
     if not approached and active()then error("Toundra : premier trajet intérieur : "..tostring(approachReason),0)end
     root=select(3,getCharacterParts())or root
    end
@@ -4729,17 +4752,26 @@ function FusionModules.Tundra.Run(token)
      nextFollow=os.clock()+CONFIG.EventBatInterval
      local follow=target.CFrame
      if target.Name=="TundraDragonSwing"and tundra.AttackDanger()then
-      follow*=CFrame.new(0,0,CONFIG.TundraAttackSpacing)
+      local away=(root.Position-target.Position)*Vector3.new(1,0,1)
+      if away.Magnitude<=.1 then away=-target.CFrame.LookVector*Vector3.new(1,0,1)end
+      away=away.Magnitude>.1 and away.Unit or Vector3.new(0,0,1)
+      local dodgePoint=target.Position+away*CONFIG.TundraAttackSpacing
+      follow=CFrame.lookAt(dodgePoint,target.Position)
      end
      local delta=follow.Position-root.Position
+     stopMovement(true)
+     root.AssemblyLinearVelocity=Vector3.zero
+     root.AssemblyAngularVelocity=Vector3.zero
      if delta.Magnitude>CONFIG.TurkeySnapDistance then
-      move(target.Position,{Radius=CONFIG.TurkeySnapDistance})
+      -- Dragon World has large obstacles and the proxy can cross the arena
+      -- faster than MoveTo can repath. Follow it with one bounded teleport per
+      -- refresh; the next refresh recalculates from its newest live CFrame.
+      local stepPosition=root.Position+delta.Unit*CONFIG.TurkeySnapDistance
+      character:PivotTo(CFrame.lookAt(stepPosition,target.Position))
      else
-      stopMovement(true)
-      root.AssemblyLinearVelocity=Vector3.zero
-      root.AssemblyAngularVelocity=Vector3.zero
       character:PivotTo(follow)
      end
+     distance=(root.Position-target.Position).Magnitude
     end
     if distance<=CONFIG.TurkeySnapDistance then
      bat=FusionModules.BatCombat.EventStrike(character,humanoid,eventBats)
@@ -4755,8 +4787,8 @@ function FusionModules.Tundra.Run(token)
   return activityValid(token,character)and automaticMode and not serverHopPending
  end
  -- Dragon World is only retained while it remains the actual idle activity.
- -- A queued flight or Slick Rick makes active() false and must always complete
- -- the native Out transition before the worker starts its next route.
+ -- Any real external activity makes active() false and must complete native
+ -- Out travel before the worker starts its next route.
  if tundra.InFrontier()and canReturn()and(FusionModules.Options.IdleMode~="DragonWorld"or not active())then
   tundra.MoveValid=canReturn
   tundra.Travel("Out",token,canReturn)
@@ -4874,7 +4906,6 @@ function FusionModules.TurkeyRampage.Run(token)
   return activityValid(token,character) and automaticMode and not stopAfterFlight
    and not serverHopPending and not FusionModules.CollectionReturnPending
    and next(queuedEggs)==nil and turkey.Available()~=nil and not FusionModules.SlickRick.Available()
-   and not FusionModules.Tundra.Available()
  end
  if player:GetAttribute("InAlienLagoon")==true then
   local runtime=FusionModules.AdminRuntime
@@ -4996,12 +5027,12 @@ function FusionModules.Helpers.CanStartIdleActivity()
  return next(queuedEggs)==nil and not stopAfterFlight and not serverHopPending
   and not FusionModules.CollectionReturnPending
   and not (FusionModules.RemoteHop and FusionModules.RemoteHop.Pending)
-  and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
+  and not FusionModules.SlickRick.Available() and not FusionModules.TurkeyRampage.Available()
 end
 
 function FusionModules.Helpers.IdleWindow()
  return FusionModules.Helpers.CanStartIdleActivity()
-  and not FusionModules.Helpers.CosmicFishingMode() and not FusionModules.Skyfall.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
+  and not FusionModules.Helpers.CosmicFishingMode() and not FusionModules.Skyfall.Available() and not FusionModules.TurkeyRampage.Available()
   and not FusionModules.Butterflies.Available()
 end
 
@@ -5017,6 +5048,14 @@ do
   local attrs=rush.Util.Attributes
   local cost=Workspace:GetAttribute(attrs.Cost) or rush.Flags.ActivationCost:Get()
   return math.max(0,cost-insertedGlass())
+ end
+ function rush.PriorityAvailable()
+  if not rush.Remotes or not FusionModules.Options.AutoStormRush or os.clock()<rush.RetryAt then return false end
+  if rush.LiveEvent()or rush.Inside()or insertedGlass()>=1 then return true end
+  if rush.Util.State()~="Idle"then return false end
+  local needed=missingGlass()
+  local gear=profile().GearInventory
+  return needed>0 and gear and(gear[rush.Util.GearId]or 0)>=needed or false
  end
  function rush.IsEntrancePrompt(prompt)
   return prompt:IsA("ProximityPrompt")
@@ -6361,7 +6400,7 @@ local function worker(token)
 		-- inside Dragon World between two Tundra runs. Never begin a treadmill,
 		-- theft-field or Slick Rick route before native Out travel is confirmed.
 		if FusionModules.Tundra.InFrontier()then
-			local tundraPriority=next(queuedEggs)~=nil or FusionModules.SlickRick.Available()
+			local tundraPriority=FusionModules.Tundra.ExternalPriority()
 			local tundraIdle=FusionModules.Options.IdleMode=="DragonWorld"
 			local tundraWork=FusionModules.Tundra.Available()
 			if tundraPriority or(not tundraIdle and not tundraWork)then
@@ -6371,7 +6410,7 @@ local function worker(token)
 				end
 				autoActivity="TUNDRA"
 				FusionModules.Tundra.MoveValid=returnActive
-				setStatus(tundraPriority and"Toundra · sortie avant l’activité prioritaire"or"Toundra · retour avant le tapis")
+				setStatus(tundraPriority and("Toundra · sortie avant "..tostring(tundraPriority))or"Toundra · retour avant le tapis")
 				local left,reason=FusionModules.Tundra.Travel("Out",token,returnActive)
 				FusionModules.Tundra.MoveValid=nil
 				if not left then
@@ -6480,8 +6519,6 @@ local function worker(token)
 			directNext = false
 			if automaticMode and FusionModules.SlickRick.Available() then
                 FusionModules.SlickRick.Idle(token)
-            elseif automaticMode and FusionModules.Tundra.Available() then
-                FusionModules.Tundra.Idle(token)
             elseif automaticMode and FusionModules.TurkeyRampage.Available() then
                 FusionModules.TurkeyRampage.Idle(token)
             elseif automaticMode and FusionModules.StormRush.Available(true) then
@@ -6497,6 +6534,8 @@ local function worker(token)
                 FusionModules.StormRush.Idle(token)
             elseif automaticMode and FusionModules.Helpers.ExchangeRouteAvailable() then
                 FusionModules.Helpers.ExchangeRoute(token)
+			elseif automaticMode and FusionModules.Tundra.Available() then
+				FusionModules.Tundra.Idle(token)
 			elseif automaticMode then
 				serverSearchState = "OFF"
 				local mode=FusionModules.Options.IdleMode
@@ -7445,7 +7484,7 @@ shared.__AutoSAEController = {Destroy = destroy, Gui = gui, Reporting = FusionMo
   end,
   MoveForFishing=FusionModules.Helpers.MoveForFishing,
   FishingTravelValid=function()return not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight and not serverHopPending end,
-  FishingAutomaticValid=function()return not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight and not serverHopPending and FusionModules.Helpers.FishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() and not FusionModules.StormRush.Available(true) and not FusionModules.Skyfall.Available()and(FusionModules.Helpers.CosmicFishingMode()or(not FusionModules.Butterflies.Available()and not FusionModules.Helpers.ExchangeRouteAvailable()))end,
+  FishingAutomaticValid=function()return not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight and not serverHopPending and FusionModules.Helpers.FishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.TurkeyRampage.Available() and not FusionModules.StormRush.Available(true) and not FusionModules.Skyfall.Available()and(FusionModules.Helpers.CosmicFishingMode()or(not FusionModules.Butterflies.Available()and not FusionModules.Helpers.ExchangeRouteAvailable()))end,
   CanUpdateSettings=function(revision)
    local report=FusionModules.Reporting
    if type(revision)~="number" or revision>report.SettingsRevision or revision<(report.OptionsChangedRevision or 1) or not report.LastOptions then return false end
