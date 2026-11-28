@@ -4368,19 +4368,62 @@ function FusionModules.Tundra.InFrontier()
  return player:GetAttribute(attribute)==true
 end
 
+function FusionModules.Tundra.ArchPrompt()
+ local expected=FusionModules.Tundra.Util and FusionModules.Tundra.Util.ArchPrompt
+ local best,bestDistance
+ for _,node in ipairs(Workspace:GetDescendants())do
+  if node:IsA("ProximityPrompt")and node.Name=="ArchPrompt"and node.ObjectText=="Frozen Frontier"then
+   local parent=node.Parent
+   local position=parent and parent:IsA("BasePart")and parent.Position
+   local distance=typeof(expected)=="Vector3"and position and(position-expected).Magnitude or 0
+   if not best or distance<bestDistance then best,bestDistance=node,distance end
+  end
+ end
+ return best
+end
+
 function FusionModules.Tundra.Travel(direction,token,active)
  local tundra=FusionModules.Tundra
- local _,_,root=getCharacterParts()
- if not root then return false,"personnage absent"end
+ local character,_,root=getCharacterParts()
+ if not character or not root then return false,"personnage absent"end
  local entering=direction=="In"
  if entering==tundra.InFrontier()then return true end
- local point=entering and tundra.Util.ArchPrompt or tundra.Util.ReturnCenter
+ local prompt=entering and tundra.ArchPrompt()or nil
+ local anchor=prompt and prompt.Parent
+ local point=entering and(anchor and anchor:IsA("BasePart")and anchor.Position or tundra.Util.ArchPrompt)or tundra.Util.ReturnCenter
  point=typeof(point)=="CFrame"and point.Position or point
  if typeof(point)~="Vector3"then return false,"portail Toundra introuvable"end
  setStatus(entering and "Toundra · trajet vers Dragon World"or"Toundra · retour vers le monde principal")
  local reached,reason=moveActivity(Vector3.new(point.X,root.Position.Y,point.Z),token,entering,nil,nil,5)
  if not reached then return false,reason end
  stopMovement(true)
+ root=select(3,getCharacterParts())or root
+ root.AssemblyLinearVelocity=Vector3.zero
+ root.AssemblyAngularVelocity=Vector3.zero
+ if entering and prompt and prompt:IsDescendantOf(Workspace)then
+  local previousEnabled=prompt.Enabled
+  prompt.Enabled=true
+  character:PivotTo(CFrame.new(point)*root.CFrame.Rotation)
+  RunService.Heartbeat:Wait()
+  setStatus("Toundra · activation de l’entrée Frozen Frontier")
+  for _=1,3 do
+   if not active()then break end
+   executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.FirePrompt)
+   local promptDeadline=os.clock()+2
+   repeat
+    if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
+    task.wait(.1)
+   until not active()or os.clock()>=promptDeadline
+   executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.ActivateNativePrompt)
+   promptDeadline=os.clock()+2
+   repeat
+    if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
+    task.wait(.1)
+   until not active()or os.clock()>=promptDeadline
+  end
+  prompt.Enabled=previousEnabled
+ end
+ -- Fallback for executors unable to dispatch the real ProximityPrompt.
  tundra.Remotes.Act:FireServer("Travel",direction)
  local deadline=os.clock()+10
  while active()and os.clock()<deadline do
@@ -4405,10 +4448,15 @@ function FusionModules.Tundra.Run(token)
    and not serverHopPending and not FusionModules.CollectionReturnPending
    and next(queuedEggs)==nil and(FusionModules.Options.AutoTundra or FusionModules.Options.IdleMode=="DragonWorld")and not FusionModules.SlickRick.Available()
  end
- if player:GetAttribute("InAlienLagoon")==true then
-  local runtime=FusionModules.AdminRuntime
-  if not runtime then return end
+ local runtime=FusionModules.AdminRuntime
+ if runtime and runtime.Fishing then
   runtime.StopFishing()
+  FusionModules.FishingMoveValid=nil
+  stopMovement(true)
+  task.wait(.2)
+ end
+ if player:GetAttribute("InAlienLagoon")==true then
+  if not runtime then return end
   if not runtime.LeaveFishingLagoon()then return end
  end
  if not active()then return end
@@ -5386,8 +5434,12 @@ function FusionModules.Helpers.MoveForFishing(destination,viaStart,active,usePat
   if usePathfinding then return FusionModules.Helpers.PathMove(destination,token,false)end
   return moveActivity(Vector3.new(destination.X,root.Position.Y,destination.Z),token,false)
  end)
- FusionModules.FishingMoveValid=nil
- stopMovement(true)
+ -- A cancelled fishing coroutine may finish after a higher-priority activity
+ -- has already started.  It must never brake that newer movement.
+ if FusionModules.FishingMoveValid==active then
+  FusionModules.FishingMoveValid=nil
+  if autoActivity=="TO_FISHING"then stopMovement(true)end
+ end
  if not ok then return false,tostring(reached)end
  return reached,detail
 end
