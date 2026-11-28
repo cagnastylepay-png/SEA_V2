@@ -4238,6 +4238,13 @@ function FusionModules.Tundra.Bind(remotes)
  if FusionModules.Reporting.ClientKind~="admin" or not remotes.TundraBoss then return end
  tundra.Remotes=remotes.TundraBoss
  tundra.Util=require(ReplicatedStorage.Shared.Util.TundraBoss)
+ local prompts=game:GetService("ProximityPromptService")
+ connect(prompts.PromptShown,function(prompt)
+  if tundra.IsArchPrompt(prompt)then tundra.VisibleArchPrompt=prompt end
+ end)
+ connect(prompts.PromptHidden,function(prompt)
+  if tundra.VisibleArchPrompt==prompt then tundra.VisibleArchPrompt=nil end
+ end)
  connect(tundra.Remotes.Fx.OnClientEvent,function(kind,payload)
   if kind=="Attack"then
    local sequence=type(payload)=="table"and tonumber(payload.Seq)
@@ -4393,17 +4400,42 @@ function FusionModules.Tundra.InFrontier()
  return player:GetAttribute(attribute)==true
 end
 
-function FusionModules.Tundra.ArchPrompt()
+function FusionModules.Tundra.IsArchPrompt(prompt)
+ return prompt:IsA("ProximityPrompt")and prompt.Name=="ArchPrompt"and prompt.ObjectText=="Frozen Frontier"
+end
+
+function FusionModules.Tundra.PromptPosition(prompt)
+ local parent=prompt and prompt.Parent
+ if parent and parent:IsA("Attachment")then return parent.WorldPosition end
+ if parent and parent:IsA("BasePart")then return parent.Position end
+ if parent and parent:IsA("Model")then return parent:GetPivot().Position end
+end
+
+function FusionModules.Tundra.WaitFor(test,seconds,active)
+ local deadline=os.clock()+seconds
+ repeat
+  if test()then return true end
+  if active and not active()then return false end
+  task.wait(.1)
+ until os.clock()>=deadline
+ return false
+end
+
+function FusionModules.Tundra.ArchPrompt(searchLoaded)
  local expected=FusionModules.Tundra.Util and FusionModules.Tundra.Util.ArchPrompt
+ local visible=FusionModules.Tundra.VisibleArchPrompt
+ if visible and visible.Enabled and visible:IsDescendantOf(Workspace)then return visible end
+ local cached=FusionModules.Tundra.CachedArchPrompt
+ if cached and cached.Enabled and cached:IsDescendantOf(Workspace)then return cached end
  local best,bestDistance
  for _,node in ipairs(Workspace:GetDescendants())do
-  if node:IsA("ProximityPrompt")and node.Name=="ArchPrompt"and node.ObjectText=="Frozen Frontier"then
-   local parent=node.Parent
-   local position=parent and parent:IsA("BasePart")and parent.Position
+  if FusionModules.Tundra.IsArchPrompt(node)then
+   local position=FusionModules.Tundra.PromptPosition(node)
    local distance=typeof(expected)=="Vector3"and position and(position-expected).Magnitude or 0
    if not best or distance<bestDistance then best,bestDistance=node,distance end
   end
  end
+ if best and(best.Enabled or searchLoaded)then FusionModules.Tundra.CachedArchPrompt=best end
  return best
 end
 
@@ -4413,59 +4445,68 @@ function FusionModules.Tundra.Travel(direction,token,active)
  if not character or not root then return false,"personnage absent"end
  local entering=direction=="In"
  if entering==tundra.InFrontier()then return true end
- local prompt=entering and tundra.ArchPrompt()or nil
- local anchor=prompt and prompt.Parent
- local point=entering and(anchor and anchor:IsA("BasePart")and anchor.Position or tundra.Util.ArchPrompt)or tundra.Util.ReturnCenter
- point=typeof(point)=="CFrame"and point.Position or point
- if typeof(point)~="Vector3"then return false,"portail Toundra introuvable"end
- setStatus(entering and "Toundra · trajet vers Dragon World"or"Toundra · retour vers le monde principal")
- local reached,reason=moveActivity(Vector3.new(point.X,root.Position.Y,point.Z),token,entering,nil,nil,5)
- if not reached then return false,reason end
- stopMovement(true)
- root=select(3,getCharacterParts())or root
- root.AssemblyLinearVelocity=Vector3.zero
- root.AssemblyAngularVelocity=Vector3.zero
- if entering and prompt and prompt:IsDescendantOf(Workspace)then
-  local previousEnabled=prompt.Enabled
-  prompt.Enabled=true
-  character:PivotTo(CFrame.new(point)*root.CFrame.Rotation)
-  RunService.Heartbeat:Wait()
-  setStatus("Toundra · activation de l’entrée Frozen Frontier")
-  for _=1,3 do
-   if not active()then break end
-   executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.FirePrompt)
-   local promptDeadline=os.clock()+2
-   repeat
-    if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
-    task.wait(.1)
-   until not active()or os.clock()>=promptDeadline
-   executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.ActivateNativePrompt)
-   promptDeadline=os.clock()+2
-   repeat
-    if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
-    task.wait(.1)
-   until not active()or os.clock()>=promptDeadline
-   -- fireproximityprompt/InputHold can display the prompt without invoking
-   -- its local Triggered connection on some executors.  firesignal calls the
-   -- exact controller closure, which creates the local travel transaction and
-   -- then sends Act("Travel", "In") just like a real interaction.
-   executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.FirePromptSignal)
-   promptDeadline=os.clock()+3
-   repeat
-    if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
-    task.wait(.1)
-   until not active()or os.clock()>=promptDeadline
+ if entering then
+  local prompt=tundra.ArchPrompt()
+  local point=tundra.PromptPosition(prompt)or tundra.Util.ArchPrompt
+  point=typeof(point)=="CFrame"and point.Position or point
+  if typeof(point)~="Vector3"then return false,"portail Toundra introuvable"end
+  setStatus("Toundra · trajet vers Dragon World")
+  local horizontal=(root.Position-point)*Vector3.new(1,0,1)
+  local outside=point+(horizontal.Magnitude>.1 and horizontal.Unit*7 or Vector3.new(0,0,7))
+  tundra.MoveValid=active
+  local reached,reason=moveActivity(outside,token,false)
+  root=select(3,getCharacterParts())or root
+  local reach=prompt and prompt.MaxActivationDistance or 16
+  if active()and(not reached or(root.Position-point).Magnitude>reach)then
+   reached,reason=FusionModules.Helpers.PathMove(outside,token,false,true)
+   root=select(3,getCharacterParts())or root
   end
-  prompt.Enabled=previousEnabled
+  tundra.MoveValid=nil
+  if not active()then return false,"entrée Toundra annulée"end
+  if not reached or(root.Position-point).Magnitude>reach then
+   return false,("entrée Frozen Frontier hors de portée : %s"):format(tostring(reason or"approche incomplète"))
+  end
+  prompt=tundra.ArchPrompt(true)
+  setStatus("Toundra · attente du prompt d’entrée")
+  if not(prompt and prompt.Enabled)and not tundra.WaitFor(function()
+   prompt=tundra.ArchPrompt()
+   return prompt and prompt.Enabled
+  end,6,active)then return false,"prompt Frozen Frontier indisponible près de l’entrée"end
+  local function inReach()
+   local _,_,currentRoot=getCharacterParts()
+   local promptPoint=tundra.PromptPosition(prompt)
+   return active()and currentRoot and promptPoint and prompt.Enabled and prompt:IsDescendantOf(Workspace)
+    and(currentRoot.Position-promptPoint).Magnitude<=prompt.MaxActivationDistance
+  end
+  point=tundra.PromptPosition(prompt)
+  if not point then return false,"position du prompt Frozen Frontier indisponible"end
+  if not inReach()then
+   tundra.MoveValid=active
+   reached,reason=moveActivity(point,token,false,nil,nil,math.max(1,prompt.MaxActivationDistance*.5))
+   if active()and(not reached or not inReach())then reached,reason=FusionModules.Helpers.PathMove(point,token,false,true)end
+   tundra.MoveValid=nil
+  end
+  if not inReach()then return false,"prompt Frozen Frontier hors de portée"end
+  stopMovement(true)
+  setStatus("Toundra · activation du prompt Entrer")
+  local promptReach=math.max(20,prompt.MaxActivationDistance+4)
+  local activated=executorTools.WithPromptReach(prompt,promptReach,executorTools.FirePrompt)
+  local entered=activated and tundra.WaitFor(tundra.InFrontier,5,active)
+  if not entered and inReach()and not tundra.InFrontier()then
+   executorTools.WithPromptReach(prompt,promptReach,executorTools.ActivateNativePrompt)
+   entered=tundra.WaitFor(tundra.InFrontier,10,active)
+  end
+  return entered or tundra.InFrontier(),"entrée Frozen Frontier non confirmée par le jeu"
  end
- -- Fallback for executors unable to dispatch the real ProximityPrompt.
- tundra.Remotes.Act:FireServer("Travel",direction)
- local deadline=os.clock()+10
- while active()and os.clock()<deadline do
-  if tundra.InFrontier()==entering then return true end
-  task.wait(.1)
- end
- return false,"téléportation Toundra non confirmée"
+ local point=tundra.Util.ReturnCenter
+ point=typeof(point)=="CFrame"and point.Position or point
+ if typeof(point)~="Vector3"then return false,"sortie Toundra introuvable"end
+ setStatus("Toundra · retour vers le monde principal")
+ local reached,reason=tundra.TeleportTo(point,token,active,4)
+ if not reached then return false,reason end
+ if tundra.WaitFor(function()return not tundra.InFrontier()end,10,active)then return true end
+ tundra.Remotes.Act:FireServer("Travel","Out")
+ return tundra.WaitFor(function()return not tundra.InFrontier()end,10,active),"sortie Toundra non confirmée"
 end
 
 function FusionModules.Tundra.TeleportTo(destination,token,active,arrivalRadius,finalCFrame)
