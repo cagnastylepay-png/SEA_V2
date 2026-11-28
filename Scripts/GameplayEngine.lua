@@ -4496,7 +4496,9 @@ function FusionModules.Tundra.Travel(direction,token,active)
    executorTools.WithPromptReach(prompt,promptReach,executorTools.ActivateNativePrompt)
    entered=tundra.WaitFor(tundra.InFrontier,10,active)
   end
-  return entered or tundra.InFrontier(),"entrée Frozen Frontier non confirmée par le jeu"
+  entered=entered or tundra.InFrontier()
+  if entered then tundra.FrontierRouteReady=false end
+  return entered,"entrée Frozen Frontier non confirmée par le jeu"
  end
  local point=tundra.Util.ReturnCenter
  point=typeof(point)=="CFrame"and point.Position or point
@@ -4507,6 +4509,25 @@ function FusionModules.Tundra.Travel(direction,token,active)
  if tundra.WaitFor(function()return not tundra.InFrontier()end,10,active)then return true end
  tundra.Remotes.Act:FireServer("Travel","Out")
  return tundra.WaitFor(function()return not tundra.InFrontier()end,10,active),"sortie Toundra non confirmée"
+end
+
+function FusionModules.Tundra.MoveInside(destination,token,active,arrivalRadius)
+ local tundra=FusionModules.Tundra
+ local _,_,root=getCharacterParts()
+ if not root then return false,"personnage absent"end
+ local point=typeof(destination)=="CFrame"and destination.Position or destination
+ if typeof(point)~="Vector3"then return false,"destination intérieure invalide"end
+ tundra.MoveValid=active
+ local reached,reason
+ if not tundra.FrontierRouteReady then
+  setStatus("Toundra · premier trajet intérieur par pathfinding")
+  reached,reason=FusionModules.Helpers.PathMove(point,token,false,true)
+  if reached then tundra.FrontierRouteReady=true end
+ else
+  reached,reason=moveActivity(point,token,false,nil,nil,arrivalRadius or 3)
+ end
+ tundra.MoveValid=nil
+ return reached,reason
 end
 
 function FusionModules.Tundra.TeleportTo(destination,token,active,arrivalRadius,finalCFrame)
@@ -4675,7 +4696,7 @@ function FusionModules.Tundra.Run(token)
    local item=tundra.FindItem("FrostHeart")
    if not point or not item then task.wait(.1);continue end
    setStatus("Toundra · dépôt d’un Frost Heart")
-   local reached,reason=tundra.TeleportTo(point,token,active,4)
+   local reached,reason=tundra.MoveInside(point,token,active,4)
    if not reached then error("Toundra : "..tostring(reason),0)end
    if tundra.Equip(item,humanoid)then tundra.Remotes.Act:FireServer("Socket",value)end
    tundra.NextStateAt=0
@@ -4689,36 +4710,28 @@ function FusionModules.Tundra.Run(token)
    local deadline=os.clock()+30
    local lastHealth=target:GetAttribute("Health")
    local nextFollow=0
-   local previousTargetDistance=(root.Position-target.Position).Magnitude
-   local stalledTeleports=0
+   if tundra.InFrontier()and not tundra.FrontierRouteReady then
+    local approached,approachReason=tundra.MoveInside(target.Position,token,active,CONFIG.TurkeySnapDistance)
+    if not approached and active()then error("Toundra : premier trajet intérieur : "..tostring(approachReason),0)end
+    root=select(3,getCharacterParts())or root
+   end
    while active()and tundra.IsTarget(target)and os.clock()<deadline do
     local health=target:GetAttribute("Health")
     if health~=lastHealth then lastHealth=health;deadline=os.clock()+30 end
     local distance=(root.Position-target.Position).Magnitude
     if not motionBlockReason({character=character})and os.clock()>=nextFollow then
      nextFollow=os.clock()+CONFIG.EventBatInterval
-     stopMovement(true)
-     root.AssemblyLinearVelocity=Vector3.zero
-     root.AssemblyAngularVelocity=Vector3.zero
      local follow=target.CFrame
      if target.Name=="TundraDragonSwing"and tundra.AttackDanger()then
       follow*=CFrame.new(0,0,CONFIG.TundraAttackSpacing)
      end
      local delta=follow.Position-root.Position
      if delta.Magnitude>CONFIG.TurkeySnapDistance then
-      if delta.Magnitude>=previousTargetDistance-.5 then stalledTeleports+=1 else stalledTeleports=0 end
-      previousTargetDistance=delta.Magnitude
-      if stalledTeleports>=4 then
-       setStatus("Toundra · suivi bloqué, secours pathfinding")
-       FusionModules.Helpers.PathMove(target.Position,token,false,true)
-       stalledTeleports=0
-       root=select(3,getCharacterParts())or root
-      else
-       character:PivotTo(CFrame.new(root.Position+delta.Unit*CONFIG.TurkeySnapDistance)*follow.Rotation)
-      end
+      move(target.Position,{Radius=CONFIG.TurkeySnapDistance})
      else
-      stalledTeleports=0
-      previousTargetDistance=delta.Magnitude
+      stopMovement(true)
+      root.AssemblyLinearVelocity=Vector3.zero
+      root.AssemblyAngularVelocity=Vector3.zero
       character:PivotTo(follow)
      end
     end
@@ -4741,6 +4754,7 @@ function FusionModules.Tundra.Run(token)
  if tundra.InFrontier()and canReturn()and(FusionModules.Options.IdleMode~="DragonWorld"or not active())then
   tundra.MoveValid=canReturn
   tundra.Travel("Out",token,canReturn)
+  tundra.FrontierRouteReady=false
  end
  tundra.MoveValid=nil
 end
