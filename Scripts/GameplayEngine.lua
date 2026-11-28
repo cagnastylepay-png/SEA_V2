@@ -30,6 +30,7 @@ local CONFIG = {
 	MoveRefresh = 0.1,
 	EventBatInterval = 0.05,
 	TurkeySnapDistance = 25,
+	TundraAttackSpacing = 18,
 	ApproachRefresh = 4,
 	ApproachDistance = 8,
 	PreciseArrivalRadius = 3,
@@ -165,7 +166,7 @@ function FusionModules.Helpers.SetOption(key,value)
  if key=="AutoEggsMaxBiome"then
   if not FusionModules.Helpers.ValidMaxBiome(value)then return false,"Biome inconnu"end
  elseif key=="IdleMode"then
-  if value~="Treadmill"and value~="Fishing"then return false,"Mode de déplacement invalide"end
+  if value~="None"and value~="Treadmill"and value~="AlienLagoon"and value~="DragonWorld"then return false,"Activité d’attente invalide"end
  elseif key=="HelpFavorites"then
   if not FusionModules.Helpers.ValidHelpFavorites(value)then return false,"Favoris invalides"end
  elseif type(current)=="boolean"then
@@ -177,6 +178,8 @@ function FusionModules.Helpers.SetOption(key,value)
   if key:match("Max$")and type(FusionModules.Options[prefix.."Min"])=="number"and value<FusionModules.Options[prefix.."Min"]then return false,"Maximum inferieur au minimum"end
  end
  FusionModules.Options[key]=value
+ if key=="IdleMode"then FusionModules.Options.AutoTreadmill=value=="Treadmill"
+ elseif key=="AutoTreadmill"then FusionModules.Options.IdleMode=value and"Treadmill"or"None"end
  if key=="AutoEggs"and current==true and value==false and FusionModules.Helpers.StopCollection then FusionModules.Helpers.StopCollection()end
  minimumRatePerSecond=FusionModules.Options.AutoEggsMin
  autoIncludeMissingIndex=FusionModules.Options.AutoIndex
@@ -187,11 +190,15 @@ end
 function FusionModules.Helpers.RestoreOptions(saved)
  if type(saved)~="table"then return false end
  local candidate=table.clone(FusionModules.Options)
+ local savedIdleMode=saved.IdleMode
+ if savedIdleMode=="Fishing"then savedIdleMode="AlienLagoon"end
+ if savedIdleMode=="Tundra"then savedIdleMode="DragonWorld"end
+ if savedIdleMode==nil and type(saved.AutoTreadmill)=="boolean"then savedIdleMode=saved.AutoTreadmill and"Treadmill"or"None"end
  for key,current in pairs(candidate)do
   local derivedCollectionOption = FusionModules.AdminCollection
    and (key=="AutoEggsMin" or key=="AutoEggsMax" or key=="AutoEggsMaxBiome" or key=="AutoIndex" or key=="AutoHelp")
   local value
-  if not derivedCollectionOption then value=saved[key] end
+  if not derivedCollectionOption then value=key=="IdleMode"and savedIdleMode or saved[key] end
   if value~=nil then
    if type(value)~=type(current)then return false end
    if type(value)=="number"and(value~=value or value<0 or value>=math.huge)then return false end
@@ -199,12 +206,13 @@ function FusionModules.Helpers.RestoreOptions(saved)
   end
  end
  if candidate.AutoEggsMin>candidate.AutoEggsMax or candidate.AutoSellMin>candidate.AutoSellMax or candidate.AutoOpenMin>candidate.AutoOpenMax or candidate.AutoPlaceMin>candidate.AutoPlaceMax or candidate.AutoFuseMin>candidate.AutoFuseMax then return false end
- if candidate.IdleMode~="Treadmill"and candidate.IdleMode~="Fishing"then return false end
+ if candidate.IdleMode~="None"and candidate.IdleMode~="Treadmill"and candidate.IdleMode~="AlienLagoon"and candidate.IdleMode~="DragonWorld"then return false end
  if candidate.AutoSellAnimalsMin>candidate.AutoSellAnimalsMax then return false end
  if not FusionModules.Helpers.ValidMaxBiome(candidate.AutoEggsMaxBiome)then return false end
  if not FusionModules.Helpers.ValidHelpFavorites(candidate.HelpFavorites)then return false end
  for _,id in ipairs({"Boss","Scrambled","Enchanted","Nitro","Spectral","Musical","Alien","DarkMatter","Blacklisted","Copper","Thunderous","GreatBloom","Maple"})do local n=candidate["Mutation"..id.."Attempts"];if n%1~=0 or n<1 or n>100 then return false end end
  if FusionModules.AdminCollection then candidate.AutoHelp=false end
+ candidate.AutoTreadmill=candidate.IdleMode=="Treadmill"
  FusionModules.Options=candidate
  minimumRatePerSecond=candidate.AutoEggsMin;autoIncludeMissingIndex=candidate.AutoIndex
  return true
@@ -226,6 +234,7 @@ function FusionModules.Helpers.ShouldRun()
  if FusionModules.Arrival and FusionModules.Arrival.ManualSteal then return true end
  if FusionModules.Reporting.ClientKind=="admin" and player:GetAttribute("InAlienLagoon")==true then return true end
  for key,value in pairs(FusionModules.Options)do if key~="GroupMode" and type(value)=="boolean"and value then return true end end
+ if FusionModules.Options.IdleMode~="None"then return true end
  return next(queuedEggs)~=nil
 end
 local removedFromAuto = {}
@@ -421,7 +430,7 @@ local function loadSettings()
 		minimumRatePerSecond = minimum * 1e9
 	end
  for key,value in pairs(FusionModules.Options)do
-  if type(value)=="boolean"and key~="AutoCosmicEclipse"and key~="AutoSkyfall"and key~="GroupMode"and key~="AutoStormGlass"and key~="BetaMovement"and key~="AutoStormRush"and key~="AutoTurkeyRampage"and key~="AutoTundra"and key~="AutoSlickRick"and key~="AutoPlotUpgrade"and key~="AutoTreadmillUpgrade"and key~="AutoHelp"and key~="AutoMutations"and key~="AutoSellAnimals"and not key:match("^Mutation")then FusionModules.Options[key]=automaticMode end
+  if type(value)=="boolean"and key~="AutoTreadmill"and key~="AutoCosmicEclipse"and key~="AutoSkyfall"and key~="GroupMode"and key~="AutoStormGlass"and key~="BetaMovement"and key~="AutoStormRush"and key~="AutoTurkeyRampage"and key~="AutoTundra"and key~="AutoSlickRick"and key~="AutoPlotUpgrade"and key~="AutoTreadmillUpgrade"and key~="AutoHelp"and key~="AutoMutations"and key~="AutoSellAnimals"and not key:match("^Mutation")then FusionModules.Options[key]=automaticMode end
  end
  FusionModules.Options.AutoEggsMin=minimumRatePerSecond
  FusionModules.Options.AutoSellMax=minimumRatePerSecond
@@ -2683,7 +2692,7 @@ local function moveActivity(destination, token, interruptForEgg, nextDestination
   if autoActivity=="TO_TREADMILL" and FusionModules.Helpers.FishingMode() then stopMovement(true);return false,"eclipse"end
   if autoActivity=="TO_TREADMILL" and FusionModules.Skyfall.Available() then stopMovement(true);return false,"skyfall"end
   if autoActivity=="TO_TREADMILL" and FusionModules.Butterflies.Available() then stopMovement(true);return false,"papillons"end
-  if autoActivity=="TO_TREADMILL"and not FusionModules.Options.AutoTreadmill then stopMovement(true);return false,"tapis OFF"end
+  if autoActivity=="TO_TREADMILL"and FusionModules.Options.IdleMode~="Treadmill"then stopMovement(true);return false,"activité d’attente modifiée"end
 		if not activityValid(token, character) or humanoid.Health <= 0 then
 			stopMovement()
 			return false, "annule"
@@ -3808,7 +3817,7 @@ function FusionModules.Butterflies.Idle(token)
  local function active()
   return activityValid(token,character) and automaticMode and not stopAfterFlight and next(queuedEggs)==nil
    and b.Revision==revision and b.Available() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
-   and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.FishingMode()
+   and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.CosmicFishingMode()
  end
  autoActivity="TO_BUTTERFLIES"
  b.MoveValid=active
@@ -3836,7 +3845,7 @@ function FusionModules.Butterflies.Idle(token)
  local nextSwingAt=0
  setStatus("Papillons · collecte au filet")
  while FusionModules.Options.AutoPapillon and activityValid(token,character) and automaticMode and not stopAfterFlight
-  and b.Revision==revision and Workspace:GetServerTimeNow()<b.Until and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.FishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() do
+  and b.Revision==revision and Workspace:GetServerTimeNow()<b.Until and not FusionModules.Skyfall.Available() and not FusionModules.Helpers.CosmicFishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() do
   local present,net=b.Available(true)
   if not present then break end
   if net.Parent~=character then humanoid:EquipTool(net) end
@@ -4216,13 +4225,35 @@ end
 -- Tundra progression uses the same authoritative hit proxies as the native
 -- client.  Meteorites, Frostbound monsters and dragons all opt into
 -- BatAutoSwing; rewards themselves remain entirely server-owned.
-FusionModules.Tundra={RetryAt=0,NextStateAt=0,State=nil,Tags=game:GetService("CollectionService")}
+FusionModules.Tundra={RetryAt=0,NextStateAt=0,State=nil,Attacks={},Tags=game:GetService("CollectionService")}
 
 function FusionModules.Tundra.Bind(remotes)
  local tundra=FusionModules.Tundra
  if FusionModules.Reporting.ClientKind~="admin" or not remotes.TundraBoss then return end
  tundra.Remotes=remotes.TundraBoss
  tundra.Util=require(ReplicatedStorage.Shared.Util.TundraBoss)
+ connect(tundra.Remotes.Fx.OnClientEvent,function(kind,payload)
+  if type(payload)~="table"then return end
+  local sequence=tonumber(payload.Seq)
+  if not sequence then return end
+  if kind=="Attack"then
+   tundra.Attacks[sequence]=os.clock()+12
+  elseif kind=="AttackEnd"then
+   -- The native attack renderer keeps its danger effect alive for 1.6 s
+   -- after AttackEnd, so retain the same safety window.
+   tundra.Attacks[sequence]=os.clock()+1.6
+  end
+ end)
+end
+
+function FusionModules.Tundra.AttackDanger()
+ local attacks=FusionModules.Tundra.Attacks
+ local now=os.clock()
+ local dangerous=false
+ for sequence,expiresAt in pairs(attacks)do
+  if expiresAt<=now then attacks[sequence]=nil else dangerous=true end
+ end
+ return dangerous
 end
 
 function FusionModules.Tundra.Profile()
@@ -4372,7 +4403,7 @@ function FusionModules.Tundra.Run(token)
  local function active()
   return activityValid(token,character)and automaticMode and not stopAfterFlight
    and not serverHopPending and not FusionModules.CollectionReturnPending
-   and next(queuedEggs)==nil and FusionModules.Options.AutoTundra and not FusionModules.SlickRick.Available()
+   and next(queuedEggs)==nil and(FusionModules.Options.AutoTundra or FusionModules.Options.IdleMode=="DragonWorld")and not FusionModules.SlickRick.Available()
  end
  if player:GetAttribute("InAlienLagoon")==true then
   local runtime=FusionModules.AdminRuntime
@@ -4393,11 +4424,22 @@ function FusionModules.Tundra.Run(token)
   local departed=FusionModules.Helpers.DepartSafe(token,active,isSafe(initialPoint)==false)
   if not departed then tundra.MoveValid=nil;return end
  end
+ if FusionModules.Options.IdleMode=="DragonWorld"and not tundra.InFrontier()and active()then
+  local entered,reason=tundra.Travel("In",token,active)
+  if not entered then error("Dragon World : "..tostring(reason),0)end
+  root=select(3,getCharacterParts())or root
+ end
  local eventBats={}
  local emptySince
  while active()do
   local action,value=tundra.Action(root.Position)
   if not action then
+   if FusionModules.Options.IdleMode=="DragonWorld"and not tundra.InFrontier()then
+    local entered,reason=tundra.Travel("In",token,active)
+    if not entered then error("Dragon World : "..tostring(reason),0)end
+    root=select(3,getCharacterParts())or root
+    continue
+   end
    emptySince=emptySince or os.clock()
    if os.clock()-emptySince>=1.5 then break end
    task.wait(.1)
@@ -4489,7 +4531,11 @@ function FusionModules.Tundra.Run(token)
       nextFollow=os.clock()+CONFIG.EventBatInterval
       stopMovement(true)
       root.AssemblyLinearVelocity=Vector3.zero
-      character:PivotTo(target.CFrame)
+      local follow=target.CFrame
+      if target.Name=="TundraDragonSwing"and tundra.AttackDanger()then
+       follow*=CFrame.new(0,0,CONFIG.TundraAttackSpacing)
+      end
+      character:PivotTo(follow)
      end
      bat=FusionModules.BatCombat.EventStrike(character,humanoid,eventBats)
      if not bat then break end
@@ -4503,7 +4549,7 @@ function FusionModules.Tundra.Run(token)
  local function canReturn()
   return activityValid(token,character)and automaticMode and not serverHopPending
  end
- if tundra.InFrontier()and canReturn()then
+ if tundra.InFrontier()and canReturn()and FusionModules.Options.IdleMode~="DragonWorld"then
   tundra.MoveValid=canReturn
   tundra.Travel("Out",token,canReturn)
  end
@@ -4744,9 +4790,9 @@ function FusionModules.Helpers.CanStartIdleActivity()
   and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
 end
 
-function FusionModules.Helpers.TreadmillOnly()
- return FusionModules.Options.AutoTreadmill and FusionModules.Helpers.CanStartIdleActivity()
-  and not FusionModules.Helpers.FishingMode() and not FusionModules.Skyfall.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
+function FusionModules.Helpers.IdleWindow()
+ return FusionModules.Helpers.CanStartIdleActivity()
+  and not FusionModules.Helpers.CosmicFishingMode() and not FusionModules.Skyfall.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available()
   and not FusionModules.Butterflies.Available()
 end
 
@@ -4872,7 +4918,7 @@ do
    or not FusionModules.Helpers.CanStartIdleActivity() then return false end
   local util=rush.Util
   local live=rush.LiveEvent()
-  if not live and (liveOnly or util.State()~="Idle" or not FusionModules.Helpers.TreadmillOnly()) then return false end
+  if not live and (liveOnly or util.State()~="Idle" or not FusionModules.Helpers.IdleWindow()) then return false end
   if not rush.Inside() then
    local prompt,point=entrance()
    if not point or (not prompt and not util.Live()) then return false end
@@ -5049,7 +5095,7 @@ do
   local function active()
    return activityValid(token,character) and automaticMode and FusionModules.Options.AutoStormRush
     and FusionModules.Helpers.CanStartIdleActivity()
-    and (rush.LiveEvent() or (not joiningLive and FusionModules.Helpers.TreadmillOnly()))
+    and (rush.LiveEvent() or (not joiningLive and FusionModules.Helpers.IdleWindow()))
   end
   if player:GetAttribute("InAlienLagoon")==true then
    local runtime=FusionModules.AdminRuntime
@@ -5189,7 +5235,7 @@ do
 
  function rush.CanTrade()
   if not rush.Flags or os.clock()<(rush.TradeRetryAt or 0)
-   or not FusionModules.Helpers.TreadmillOnly() or rush.Available() or rush.Util.State()~="Idle" then return false end
+   or not FusionModules.Helpers.IdleWindow() or rush.Available() or rush.Util.State()~="Idle" then return false end
   local data=profile()[rush.Util.ProfileKey]
   local balance=data and data[rush.Util.SparksField]
   local price=rush.Flags.SparkTradePrice:Get()
@@ -5200,7 +5246,7 @@ do
   local character=getCharacterParts()
   if not character or not rush.CanTrade() then return end
   local function active()
-   return activityValid(token,character) and automaticMode and FusionModules.Helpers.TreadmillOnly()
+   return activityValid(token,character) and automaticMode and FusionModules.Helpers.IdleWindow()
     and not rush.Available() and rush.Util.State()=="Idle"
   end
   local function balance()
@@ -5310,13 +5356,16 @@ do
  end
 end
 
-function FusionModules.Helpers.FishingMode()
+function FusionModules.Helpers.CosmicFishingMode()
  if FusionModules.Reporting.ClientKind~="admin" or not FusionModules.Options.AutoCosmicEclipse then return false end
  local startsAt=Workspace:GetAttribute("CosmicEclipseStartsAt")
  local endsAt=Workspace:GetAttribute("CosmicEclipseEndsAt")
  if type(startsAt)~="number" or type(endsAt)~="number" then return false end
  local now=Workspace:GetServerTimeNow()
  return startsAt<=now and now<endsAt
+end
+function FusionModules.Helpers.FishingMode()
+ return FusionModules.Reporting.ClientKind=="admin"and(FusionModules.Options.IdleMode=="AlienLagoon"or FusionModules.Helpers.CosmicFishingMode())
 end
 function FusionModules.Helpers.FishingActive()
  local runtime=FusionModules.AdminRuntime
@@ -5380,8 +5429,8 @@ FusionModules.StormyEgg={RetryAt=0}
 
 function FusionModules.StormyEgg.Available(inProgress)
  local shop=FusionModules.StormyEgg
- if FusionModules.Reporting.ClientKind~="admin" or (not inProgress and not treadmillAssigned)
-  or not FusionModules.Helpers.TreadmillOnly() or FusionModules.StormRush.Available()
+ if FusionModules.Reporting.ClientKind~="admin"
+  or not FusionModules.Helpers.IdleWindow() or FusionModules.StormRush.Available()
   or not Save or os.clock()<shop.RetryAt then return nil end
  if not shop.Util then
   local ok,util,flags=pcall(function()
@@ -5420,7 +5469,7 @@ function FusionModules.StormyEgg.Run(token)
  local function active()
   return activityValid(token,character) and automaticMode and not stopAfterFlight
    and not serverHopPending and not FusionModules.CollectionReturnPending
-   and FusionModules.Helpers.TreadmillOnly() and not FusionModules.StormRush.Available()
+   and FusionModules.Helpers.IdleWindow() and not FusionModules.StormRush.Available()
  end
  if not active() then return end
  if not active() or shop.Available(true)~=prompt then return end
@@ -5538,7 +5587,7 @@ function FusionModules.Helpers.VoidPearlTradeAvailable(inProgress)
  local runtime=FusionModules.AdminRuntime
  if FusionModules.Reporting.ClientKind~="admin" or not runtime or not runtime.Initialized
   or (not inProgress and not treadmillAssigned) or os.clock()<(FusionModules.VoidPearlRetryAt or 0)
-  or not FusionModules.Helpers.TreadmillOnly() or FusionModules.StormRush.Available() then return false end
+  or not FusionModules.Helpers.IdleWindow() or FusionModules.StormRush.Available() then return false end
  local profile=Save.Peek()
  local pearls=profile and profile.AlienLagoon and profile.AlienLagoon.VoidPearls
  if type(pearls)~="number" or pearls<=0 then return false end
@@ -5555,7 +5604,7 @@ function FusionModules.Helpers.VoidPearlTrade(token)
  local runtime=FusionModules.AdminRuntime
  local character=player.Character
  local function active()
-  return activityValid(token,character) and automaticMode and FusionModules.Helpers.TreadmillOnly() and not FusionModules.StormRush.Available()
+  return activityValid(token,character) and automaticMode and FusionModules.Helpers.IdleWindow() and not FusionModules.StormRush.Available()
  end
  local ok,reason=FusionModules.Protect("VOID_PEARLS",function()
   if not FusionModules.Helpers.VoidPearlTradeAvailable(true) or not active() then return end
@@ -5617,7 +5666,7 @@ do
  end
  function trade.Available()
   if FusionModules.Reporting.ClientKind~="admin" or not Save
-   or os.clock()<trade.RetryAt or not FusionModules.Helpers.TreadmillOnly() or FusionModules.StormRush.Available() then return false end
+   or os.clock()<trade.RetryAt or not FusionModules.Helpers.IdleWindow() or FusionModules.StormRush.Available() then return false end
   if not trade.Catalog then
    local ok,catalog,flags=pcall(function()
     return require(ReplicatedStorage.Shared.Modules.ButterflyCatalog),require(ReplicatedStorage.Shared.Flags.ButterflyFlags)
@@ -5690,7 +5739,7 @@ do
   if not character or not trade.Available() then return end
   local function active()
    return activityValid(token,character) and automaticMode
-    and FusionModules.Helpers.TreadmillOnly() and not FusionModules.StormRush.Available()
+    and FusionModules.Helpers.IdleWindow() and not FusionModules.StormRush.Available()
   end
   if not active() then return end
   autoActivity="BUTTERFLY_TRADE"
@@ -5813,8 +5862,8 @@ local function nextExchangeStop(inProgress)
 end
 
 function FusionModules.Helpers.ExchangeRouteAvailable()
- if not treadmillAssigned or os.clock()<(FusionModules.ExchangeRouteRetryAt or 0)
-  or not FusionModules.Helpers.TreadmillOnly() or FusionModules.StormRush.Available() then return false end
+ if os.clock()<(FusionModules.ExchangeRouteRetryAt or 0)
+  or not FusionModules.Helpers.IdleWindow() or FusionModules.StormRush.Available() then return false end
  return nextExchangeStop(false)
 end
 
@@ -5824,7 +5873,7 @@ function FusionModules.Helpers.ExchangeRoute(token)
  local character=player.Character
  local rush,tree=FusionModules.StormRush,FusionModules.ButterflyTrade
  local function active()
-  return activityValid(token,character) and automaticMode and FusionModules.Helpers.TreadmillOnly() and not rush.Available()
+  return activityValid(token,character) and automaticMode and FusionModules.Helpers.IdleWindow() and not rush.Available()
  end
  local function retryLater(reason)
   FusionModules.ExchangeRouteRetryAt=os.clock()+60
@@ -5865,6 +5914,11 @@ end
 function FusionModules.Helpers.FishingIdle(token)
  local runtime=FusionModules.AdminRuntime
  if not runtime or not runtime.Initialized then task.wait(.5);return true end
+ local function yieldsToPriority()
+  return FusionModules.SlickRick.Available()or FusionModules.Tundra.Available()or FusionModules.TurkeyRampage.Available()
+   or FusionModules.StormRush.Available(true)or FusionModules.Skyfall.Available()
+   or(not FusionModules.Helpers.CosmicFishingMode()and(FusionModules.Butterflies.Available()or FusionModules.Helpers.ExchangeRouteAvailable()))
+ end
  local exited,reason=leaveTreadmill(token,"pêche")
  if not exited then return false,reason end
  stopMovement(true)
@@ -5878,11 +5932,15 @@ function FusionModules.Helpers.FishingIdle(token)
   local selected,rate=selectBest()
   if selected then FusionModules.Helpers.RequestFishingEgg(selected,rate)
   elseif FusionModules.RemoteHop.LocalReturnTarget then FusionModules.Helpers.ReturnForFishingEgg()
-  elseif FusionModules.SlickRick.Available() or FusionModules.Tundra.Available() or FusionModules.TurkeyRampage.Available() or FusionModules.StormRush.Available(true) or FusionModules.Skyfall.Available() then break
+  elseif yieldsToPriority()then break
   end
   task.wait(.1)
  end
  if runtime.FishingRun==fishingRun then runtime.StopFishing()end
+ if player:GetAttribute("InAlienLagoon")==true and yieldsToPriority()then
+  local ok,left=pcall(runtime.LeaveFishingLagoon)
+  if not ok or not left then return false,tostring(left or"Sortie du lagon interrompue")end
+ end
  return true
 end
 
@@ -5893,9 +5951,9 @@ local function idleOnTreadmill(token)
   local ok,result=pcall(runtime.LeaveFishingLagoon)
   if not ok or not result then return false,tostring(result or "Retour du lagon interrompu")end
  end
- if not FusionModules.Options.AutoTreadmill then
+ if FusionModules.Options.IdleMode~="Treadmill"then
   if treadmillAssigned then leaveTreadmill(token)end
-  autoActivity="IDLE";setStatus("En attente : AutoTreadmill OFF");task.wait(CONFIG.ScanInterval);return true
+  autoActivity="IDLE";return true
  end
  local _,_,returnRoot=getCharacterParts()
  if not treadmillAssigned and returnRoot and isSafe(returnRoot.Position)==false then
@@ -5928,7 +5986,7 @@ local function idleOnTreadmill(token)
 		local deadline = os.clock() + 0.35
 		while not treadmillAssigned and autoEnabled and generation == token and os.clock() < deadline
 			and next(queuedEggs) == nil do task.wait(0.1) end
-		if not activityValid(token,player.Character) or not FusionModules.Helpers.TreadmillOnly() then return true end
+		if not activityValid(token,player.Character) or not FusionModules.Helpers.IdleWindow() then return true end
 		if not treadmillAssigned and automaticMode and next(queuedEggs) == nil then
 			local accepted, detail = treadmillRequest(TreadmillRemotes.AskWearStill, token)
 			if not accepted and not treadmillAssigned then return false, tostring(detail or "entree tapis refusee") end
@@ -5941,7 +5999,7 @@ local function idleOnTreadmill(token)
 	if destroyed or not autoEnabled or generation ~= token then return true end
 	setStatus("TREADMILL : entrainement, attente d'un oeuf...")
 	while autoEnabled and generation == token and automaticMode and not queuePaused
-		and not FusionModules.Helpers.FishingMode()and FusionModules.Options.AutoTreadmill and next(queuedEggs) == nil and not activityRecheckPending and not FusionModules.Butterflies.Available() and not FusionModules.Skyfall.Available() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() and not FusionModules.StormRush.Available() and not FusionModules.Helpers.ExchangeRouteAvailable() and not destroyed do
+		and not FusionModules.Helpers.CosmicFishingMode()and FusionModules.Options.IdleMode=="Treadmill"and next(queuedEggs) == nil and not activityRecheckPending and not FusionModules.Butterflies.Available() and not FusionModules.Skyfall.Available() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() and not FusionModules.StormRush.Available() and not FusionModules.Helpers.ExchangeRouteAvailable() and not destroyed do
 		serviceWallMaintenance(token)
   if FusionModules.AdminRuntime and FusionModules.AdminRuntime.ProgressTravelling and FusionModules.AdminRuntime.ProgressTravelling()then task.wait(CONFIG.ScanInterval);continue end
 		if not treadmillAssigned or autoActivity ~= "TREADMILL" then return true end
@@ -5949,6 +6007,25 @@ local function idleOnTreadmill(token)
 		task.wait(CONFIG.ScanInterval)
 	end
 	return true
+end
+
+local function idleWithoutActivity(token)
+ if player:GetAttribute("InAlienLagoon")==true and FusionModules.Reporting.ClientKind=="admin"then
+  local runtime=FusionModules.AdminRuntime
+  if runtime then
+   runtime.StopFishing()
+   local ok,left=pcall(runtime.LeaveFishingLagoon)
+   if not ok or not left then return false,tostring(left or"Sortie du lagon interrompue")end
+  end
+ end
+ if treadmillAssigned then
+  local left,reason=leaveTreadmill(token,"aucune activité d’attente")
+  if not left then return false,reason end
+ end
+ autoActivity="IDLE"
+ setStatus("En attente · aucune activité sélectionnée")
+ task.wait(CONFIG.ScanInterval)
+ return true
 end
 
 local function requestUserStop(reason)
@@ -6172,10 +6249,10 @@ local function worker(token)
                 FusionModules.StormRush.Idle(token)
             elseif automaticMode and FusionModules.Skyfall.Available() then
                 FusionModules.Skyfall.Idle(token)
-            elseif automaticMode and FusionModules.Helpers.FishingMode() then
+            elseif automaticMode and FusionModules.Helpers.CosmicFishingMode() then
                 local ok,reason=FusionModules.Helpers.FishingIdle(token)
                 if not ok then stopAutomation("Cosmic Eclipse : "..tostring(reason));return end
-            elseif automaticMode and not FusionModules.Helpers.FishingMode()and FusionModules.Butterflies.Available() then
+            elseif automaticMode and not FusionModules.Helpers.CosmicFishingMode()and FusionModules.Butterflies.Available() then
 				FusionModules.Butterflies.Idle(token)
             elseif automaticMode and FusionModules.StormRush.Available() then
                 FusionModules.StormRush.Idle(token)
@@ -6183,9 +6260,14 @@ local function worker(token)
                 FusionModules.Helpers.ExchangeRoute(token)
 			elseif automaticMode then
 				serverSearchState = "OFF"
-				local ok, reason = idleOnTreadmill(token)
+				local mode=FusionModules.Options.IdleMode
+				local ok,reason
+				if mode=="AlienLagoon"then ok,reason=FusionModules.Helpers.FishingIdle(token)
+				elseif mode=="DragonWorld"then FusionModules.Tundra.Idle(token);ok=true
+				elseif mode=="Treadmill"then ok,reason=idleOnTreadmill(token)
+				else ok,reason=idleWithoutActivity(token)end
 				if not autoEnabled or generation ~= token then return end
-				if not ok then stopAutomation((FusionModules.Helpers.FishingMode()and"Pêche : "or"Tapis : ") .. tostring(reason)); return end
+				if not ok then stopAutomation("Activité d’attente : "..tostring(reason));return end
 			else
 				stopAutomation("File terminee", false)
 				return
@@ -6857,16 +6939,18 @@ do
 end
 
 if FusionModules.Reporting.ClientKind=="admin" then
- local function canClickOnTreadmill()
+ local function canClickDuringIdle()
+  local mode=FusionModules.Options.IdleMode
+  local atIdleDestination=mode=="Treadmill"and treadmillAssigned and not treadmillPending and autoActivity=="TREADMILL"
+   or mode=="DragonWorld"and(autoActivity=="TUNDRA"or autoActivity=="IDLE")and FusionModules.Tundra.InFrontier()
   return ready and not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight
-   and treadmillAssigned and not treadmillPending and autoActivity=="TREADMILL"
-   and FusionModules.Options.AutoTreadmill and not currentCycle and not serverHopPending
+   and atIdleDestination and not currentCycle and not serverHopPending
    and not FusionModules.FishingBusy and not FusionModules.ManualBusy and not FusionModules.MutationBusy
  end
  connect(RunService.Heartbeat,function()
   local observer=FusionModules.Reporting.Observer
   if observer and observer.ClientKind=="admin" and observer.TickClicks then
-   observer.TickClicks(os.clock(),canClickOnTreadmill)
+   observer.TickClicks(os.clock(),canClickDuringIdle)
   end
  end)
 end
@@ -7122,7 +7206,7 @@ shared.__AutoSAEController = {Destroy = destroy, Gui = gui, Reporting = FusionMo
   end,
   MoveForFishing=FusionModules.Helpers.MoveForFishing,
   FishingTravelValid=function()return not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight and not serverHopPending end,
-  FishingAutomaticValid=function()return not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight and not serverHopPending and FusionModules.Helpers.FishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() and not FusionModules.StormRush.Available(true) and not FusionModules.Skyfall.Available()end,
+  FishingAutomaticValid=function()return not destroyed and automaticMode and autoEnabled and not queuePaused and not stopAfterFlight and not serverHopPending and FusionModules.Helpers.FishingMode() and not FusionModules.SlickRick.Available() and not FusionModules.Tundra.Available() and not FusionModules.TurkeyRampage.Available() and not FusionModules.StormRush.Available(true) and not FusionModules.Skyfall.Available()and(FusionModules.Helpers.CosmicFishingMode()or(not FusionModules.Butterflies.Available()and not FusionModules.Helpers.ExchangeRouteAvailable()))end,
   CanUpdateSettings=function(revision)
    local report=FusionModules.Reporting
    if type(revision)~="number" or revision>report.SettingsRevision or revision<(report.OptionsChangedRevision or 1) or not report.LastOptions then return false end
