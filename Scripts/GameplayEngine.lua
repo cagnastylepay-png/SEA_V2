@@ -276,7 +276,7 @@ local executorTools = {}
 local executorLogPath = type(shared.__AutoSAEReportingOptions)=="table" and shared.__AutoSAEReportingOptions.ClientKind=="admin" and "AutoSAE_debug.txt" or ("SEA_Hub_"..player.UserId.."_debug.txt")
 function executorTools.Capabilities()
 	local result = {}
-	for _, name in ipairs({"fireproximityprompt", "writefile", "readfile", "openfile", "isfile", "appendfile"}) do
+	for _, name in ipairs({"fireproximityprompt", "firesignal", "writefile", "readfile", "openfile", "isfile", "appendfile"}) do
 		result[name] = executorFunction(name) ~= nil
 	end
 	return result
@@ -316,6 +316,12 @@ function executorTools.FirePrompt(prompt)
 		return false, "ProximityPrompt de Workspace requis"
 	end
 	return callExecutor("fireproximityprompt", prompt)
+end
+function executorTools.FirePromptSignal(prompt)
+	if typeof(prompt) ~= "Instance" or not prompt:IsA("ProximityPrompt") or not prompt:IsDescendantOf(Workspace) then
+		return false, "ProximityPrompt de Workspace requis"
+	end
+	return callExecutor("firesignal", prompt.Triggered, player)
 end
 function executorTools.ActivateNativePrompt(prompt)
  if typeof(prompt)~="Instance" or not prompt:IsA("ProximityPrompt")
@@ -4225,7 +4231,7 @@ end
 -- Tundra progression uses the same authoritative hit proxies as the native
 -- client.  Meteorites, Frostbound monsters and dragons all opt into
 -- BatAutoSwing; rewards themselves remain entirely server-owned.
-FusionModules.Tundra={RetryAt=0,NextStateAt=0,State=nil,Attacks={},Tags=game:GetService("CollectionService")}
+FusionModules.Tundra={RetryAt=0,NextStateAt=0,State=nil,Attacks={},DangerUntil=0,Tags=game:GetService("CollectionService")}
 
 function FusionModules.Tundra.Bind(remotes)
  local tundra=FusionModules.Tundra
@@ -4233,15 +4239,18 @@ function FusionModules.Tundra.Bind(remotes)
  tundra.Remotes=remotes.TundraBoss
  tundra.Util=require(ReplicatedStorage.Shared.Util.TundraBoss)
  connect(tundra.Remotes.Fx.OnClientEvent,function(kind,payload)
-  if type(payload)~="table"then return end
-  local sequence=tonumber(payload.Seq)
-  if not sequence then return end
   if kind=="Attack"then
-   tundra.Attacks[sequence]=os.clock()+12
+   local sequence=type(payload)=="table"and tonumber(payload.Seq)
+   if sequence then tundra.Attacks[sequence]=os.clock()+12 end
+   -- Some Frost packets omit Seq.  The native renderer still starts the
+   -- attack, so keep a global danger window as a reliable fallback.
+   tundra.DangerUntil=math.max(tundra.DangerUntil,os.clock()+12)
   elseif kind=="AttackEnd"then
    -- The native attack renderer keeps its danger effect alive for 1.6 s
    -- after AttackEnd, so retain the same safety window.
-   tundra.Attacks[sequence]=os.clock()+1.6
+   local sequence=type(payload)=="table"and tonumber(payload.Seq)
+   if sequence then tundra.Attacks[sequence]=os.clock()+1.6 end
+   tundra.DangerUntil=os.clock()+1.6
   end
  end)
 end
@@ -4249,11 +4258,25 @@ end
 function FusionModules.Tundra.AttackDanger()
  local attacks=FusionModules.Tundra.Attacks
  local now=os.clock()
- local dangerous=false
+ local dangerous=FusionModules.Tundra.DangerUntil>now
  for sequence,expiresAt in pairs(attacks)do
   if expiresAt<=now then attacks[sequence]=nil else dangerous=true end
  end
  return dangerous
+end
+
+function FusionModules.Tundra.IsSpecialFrostbound(part)
+ if not part or part.Name~="TundraFrostboundSwing"then return false end
+ local model=part.Parent
+ if not model then return false end
+ -- dressSpecial always adds a PointLight to this crystal.  Depending on the
+ -- Frostbound rig it is either the cloned SpecialCrystal or the rig crystal.
+ for _,name in ipairs({"SpecialCrystal","IceMonset_Big.003"})do
+  local crystal=model:FindFirstChild(name,true)
+  if crystal and crystal:IsA("BasePart")and crystal:FindFirstChildOfClass("PointLight")then return true end
+ end
+ local title=model:FindFirstChild("Title",true)
+ return title and title:IsA("TextLabel")and title.Text=="SPECIAL FROSTBOUND"or false
 end
 
 function FusionModules.Tundra.Profile()
@@ -4297,7 +4320,8 @@ function FusionModules.Tundra.SelectTarget(position)
  local best,bestPriority,bestDistance
  for _,part in ipairs(tundra.Tags:GetTagged("BatAutoSwing"))do
   if tundra.IsTarget(part)then
-   local priority=part.Name=="Swing"and 1 or(part.Name=="TundraDragonSwing"and 2 or 3)
+   local priority=tundra.IsSpecialFrostbound(part)and 1
+    or(part.Name=="Swing"and 2 or(part.Name=="TundraDragonSwing"and 3 or 4))
    local distance=position and distanceXZ(position,part.Position)or 0
    if not best or priority<bestPriority or(priority==bestPriority and distance<bestDistance)then
     best,bestPriority,bestDistance=part,priority,distance
@@ -4352,6 +4376,7 @@ function FusionModules.Tundra.Action(position)
  end
  -- The local hit proxy is created just after the authoritative state packet.
  -- Keep the activity awake briefly instead of missing a meteor/fight at load.
+ if state and type(state.Fight)=="table"and not tundra.InFrontier()then return "FRONTIER_WAIT"end
  if state and(type(state.Meteor)=="table"or type(state.Fight)=="table")then return "WAIT"end
 end
 
@@ -4416,6 +4441,16 @@ function FusionModules.Tundra.Travel(direction,token,active)
    until not active()or os.clock()>=promptDeadline
    executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.ActivateNativePrompt)
    promptDeadline=os.clock()+2
+   repeat
+    if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
+    task.wait(.1)
+   until not active()or os.clock()>=promptDeadline
+   -- fireproximityprompt/InputHold can display the prompt without invoking
+   -- its local Triggered connection on some executors.  firesignal calls the
+   -- exact controller closure, which creates the local travel transaction and
+   -- then sends Act("Travel", "In") just like a real interaction.
+   executorTools.WithPromptReach(prompt,math.max(20,prompt.MaxActivationDistance),executorTools.FirePromptSignal)
+   promptDeadline=os.clock()+3
    repeat
     if tundra.InFrontier()then prompt.Enabled=previousEnabled;return true end
     task.wait(.1)
@@ -4497,6 +4532,14 @@ function FusionModules.Tundra.Run(token)
   if action=="WAIT"then
    setStatus("Toundra · attente de la cible")
    task.wait(.15)
+   continue
+  end
+  if action=="FRONTIER_WAIT"then
+   setStatus("Toundra · entrée dans Dragon World pour le combat")
+   local entered,reason=tundra.Travel("In",token,active)
+   if not entered then error("Dragon World : "..tostring(reason),0)end
+   root=select(3,getCharacterParts())or root
+   tundra.NextStateAt=0
    continue
   end
   local needsFrontier=action=="HEART"or(action=="COMBAT"and tundra.Util.InFrontier(value.Position))
