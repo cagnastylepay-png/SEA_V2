@@ -4759,16 +4759,15 @@ function FusionModules.Tundra.Run(token)
       follow=CFrame.lookAt(dodgePoint,target.Position)
      end
      local delta=follow.Position-root.Position
-     stopMovement(true)
-     root.AssemblyLinearVelocity=Vector3.zero
-     root.AssemblyAngularVelocity=Vector3.zero
      if delta.Magnitude>CONFIG.TurkeySnapDistance then
-      -- Dragon World has large obstacles and the proxy can cross the arena
-      -- faster than MoveTo can repath. Follow it with one bounded teleport per
-      -- refresh; the next refresh recalculates from its newest live CFrame.
-      local stepPosition=root.Position+delta.Unit*CONFIG.TurkeySnapDistance
-      character:PivotTo(CFrame.lookAt(stepPosition,target.Position))
+      -- Recalculate the live destination every 50 ms, but keep the pursuit
+      -- physical. The dodge destination is used instead of the dragon centre
+      -- while an attack is active, preventing movement to its opposite side.
+      move(follow.Position,{Radius=CONFIG.TurkeySnapDistance})
      else
+      stopMovement(true)
+      root.AssemblyLinearVelocity=Vector3.zero
+      root.AssemblyAngularVelocity=Vector3.zero
       character:PivotTo(follow)
      end
      distance=(root.Position-target.Position).Magnitude
